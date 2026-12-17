@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Submit source code for archiving</title>
+<style>
+:root{--bg:#f3f5f7;--panel:#fff;--ink:#1d2733;--muted:#5b6876;--rule:#cdd5dc;--accent:#0f6b6b;--accent-ink:#fff;--err:#b3261e;--drop:#e7eef0}
+@media (prefers-color-scheme:dark){:root{--bg:#141a20;--panel:#1c242c;--ink:#e6ebef;--muted:#9aa7b3;--rule:#34414d;--accent:#5fc2c2;--accent-ink:#0b1a1a;--err:#ff8a80;--drop:#243038}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:46rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
+h1,h2{font-family:Georgia,"Times New Roman",serif;font-weight:600;line-height:1.2}
+h1{font-size:2rem;margin:0 0 .5rem}
+h2{font-size:1.3rem;margin:0 0 1rem}
+.lead{color:var(--muted);margin:0 0 2rem;max-width:60ch}
+fieldset{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:1.25rem;margin:0 0 1.5rem}
+legend{padding:0 .4rem;font-family:Georgia,serif;font-size:1.15rem;font-weight:600}
+label{display:block;font-weight:600;font-size:.92rem;margin:0 0 .9rem}
+label small{display:block;font-weight:400;color:var(--muted)}
+input[type=text],input[type=email],input[type=url],textarea{width:100%;margin-top:.25rem;padding:.55rem .65rem;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:4px}
+textarea{min-height:5.5rem;resize:vertical}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:0 1rem}
+@media(max-width:36rem){.row{grid-template-columns:1fr}}
+.version{border:1px solid var(--rule);border-radius:6px;padding:1rem;margin:0 0 1rem;background:var(--bg)}
+.vhead{display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.75rem}
+.vhead strong{font-family:Georgia,serif;font-size:1.05rem}
+.drop{display:block;border:2px dashed var(--rule);background:var(--drop);border-radius:6px;padding:1rem;text-align:center;cursor:pointer;margin:0 0 .9rem;font-weight:400}
+.drop.over{border-color:var(--accent)}
+.drop .name{display:block;font-weight:600;margin-top:.25rem;word-break:break-all}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+button{font:inherit;cursor:pointer;border-radius:4px;padding:.5rem .9rem;border:1px solid var(--rule);background:var(--panel);color:var(--ink)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600;padding:.7rem 1.2rem}
+button.small{padding:.25rem .55rem;font-size:.85rem}
+.actions{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
+.check{display:flex;gap:.6rem;align-items:flex-start;font-weight:400}
+.check input{margin-top:.3rem}
+#errors{color:var(--err);margin:0 0 1rem;padding-left:1.2rem}
+#errors:empty{display:none}
+#status{color:var(--muted);margin:1rem 0 0}
+.note{color:var(--muted);font-size:.9rem;margin:.5rem 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Submit source code for archiving</h1>
+<p class="lead">Describe your software, add each version with its archive, and download one zip. A curator will review it before anything is published. Nothing is uploaded from this page: all processing happens in your browser.</p>
+
+<form id="f" novalidate>
+<fieldset>
+<legend>About the software</legend>
+<label>Name <input type="text" id="sw_name" required></label>
+<label>Description <small>What the software does, in a few sentences.</small><textarea id="sw_desc" required></textarea></label>
+<label>License <small>SPDX identifier or URL, if known (for example GPL-2.0-only).</small><input type="text" id="sw_license"></label>
+<label>Useful links <small>One per line: project pages, documentation, mirrors.</small><textarea id="sw_links"></textarea></label>
+<label>References <small>One per line: papers, DOIs, manuals.</small><textarea id="sw_refs"></textarea></label>
+</fieldset>
+
+<fieldset>
+<legend>Who is submitting</legend>
+<div class="row">
+<label>Your name <input type="text" id="sub_name" required></label>
+<label>Your email <input type="email" id="sub_email" required></label>
+</div>
+<label class="check"><input type="checkbox" id="sub_public"> I understand that email addresses in this submission become public in the archive, and I agree to publish mine.</label>
+</fieldset>
+
+<fieldset>
+<legend>Versions</legend>
+<p class="note" style="margin-top:0">List versions oldest first. The archive history is built in this order.</p>
+<div id="versions"></div>
+<button type="button" id="add">Add a version</button>
+</fieldset>
+
+<ul id="errors" role="alert"></ul>
+<div class="actions">
+<button type="submit" class="primary">Download submission zip</button>
+<button type="button" id="metaonly">Download metadata only</button>
+</div>
+<p class="note">Use "metadata only" if the archives are large (over about 100 MB in total). Then send the archives to the curator separately.</p>
+<p id="status" role="status"></p>
+</form>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const ARCHIVE = /\.(zip|7z|tar|tgz|taz|tbz|tbz2|txz|tar\.gz|tar\.Z|tar\.bz2|tar\.xz|Z)$/i;
+const DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
+const MAX = 100 * 1024 * 1024;
+let n = 0;
+
+function addVersion() {
+  n++;
+  const d = document.createElement("div");
+  d.className = "version";
+  d.innerHTML = `
+    <div class="vhead"><strong class="vtitle"></strong>
+      <span><button type="button" class="small up">Move up</button>
+      <button type="button" class="small down">Move down</button>
+      <button type="button" class="small rm">Remove</button></span></div>
+    <label class="drop">Drop the archive here or click to choose
+      <span class="name">No file chosen</span>
+      <input type="file" class="file"></label>
+    <div class="row">
+      <label>Release tag <small>For example 1.0</small><input type="text" class="tag" required></label>
+      <label>Release date <small>YYYY, YYYY-MM or YYYY-MM-DD. Leave out what you don't know.</small><input type="text" class="date" required></label>
+    </div>
+    <div class="row">
+      <label>Author of this version <input type="text" class="aname" required></label>
+      <label>Author email <small>Optional. Leave blank to publish none.</small><input type="email" class="amail"></label>
+    </div>
+    <label>Description of this version <small>One line, used as the commit message.</small><input type="text" class="msg" required></label>`;
+  const drop = d.querySelector(".drop"), file = d.querySelector(".file");
+  const show = () => d.querySelector(".name").textContent = file.files[0] ? file.files[0].name : "No file chosen";
+  file.addEventListener("change", show);
+  ["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", ev => { if (ev.dataTransfer.files.length) { file.files = ev.dataTransfer.files; show(); } });
+  d.querySelector(".up").onclick = () => { if (d.previousElementSibling) d.parentNode.insertBefore(d, d.previousElementSibling); number(); };
+  d.querySelector(".down").onclick = () => { if (d.nextElementSibling) d.parentNode.insertBefore(d.nextElementSibling, d); number(); };
+  d.querySelector(".rm").onclick = () => { d.remove(); number(); };
+  $("versions").appendChild(d);
+  number();
+}
+function number() {
+  [...$("versions").children].forEach((d, i) => d.querySelector(".vtitle").textContent = "Version " + (i + 1));
+}
+
+function read() {
+  const lines = v => v.split("\n").map(s => s.trim()).filter(Boolean);
+  return {
+    sw: { name: $("sw_name").value.trim(), description: $("sw_desc").value.trim(), license: $("sw_license").value.trim(),
+          links: lines($("sw_links").value), references: lines($("sw_refs").value) },
+    sub: { name: $("sub_name").value.trim(), email: $("sub_email").value.trim(), public: $("sub_public").checked },
+    versions: [...$("versions").children].map(d => ({
+      file: d.querySelector(".file").files[0] || null,
+      tag: d.querySelector(".tag").value.trim(), date: d.querySelector(".date").value.trim(),
+      author: d.querySelector(".aname").value.trim(), email: d.querySelector(".amail").value.trim(),
+      msg: d.querySelector(".msg").value.trim()
+    }))
+  };
+}
+
+function validate(s, needFiles) {
+  const e = [];
+  if (!s.sw.name) e.push("Enter the software name.");
+  if (!s.sw.description) e.push("Enter a description of the software.");
+  if (!s.sub.name || !s.sub.email) e.push("Enter your name and email.");
+  if ((s.sub.email || s.versions.some(v => v.email)) && !s.sub.public) e.push("Tick the box agreeing that email addresses will be public, or remove the emails.");
+  if (!s.versions.length) e.push("Add at least one version.");
+  const tags = new Set();
+  s.versions.forEach((v, i) => {
+    const p = "Version " + (i + 1) + ": ";
+    if (needFiles && !v.file) e.push(p + "choose an archive.");
+    if (v.file && !ARCHIVE.test(v.file.name)) e.push(p + "the file must be an archive (.zip, .tar.gz, .tgz, .7z and similar).");
+    if (v.file && v.file.size >= MAX) e.push(p + "the archive is 100 MB or more. Use \"metadata only\" and send it separately.");
+    if (!v.tag || /[\s\/\\,"]/.test(v.tag)) e.push(p + "enter a release tag without spaces, slashes, commas or quotes.");
+    if (tags.has(v.tag)) e.push(p + "the release tag \"" + v.tag + "\" is used twice.");
+    tags.add(v.tag);
+    if (!DATE.test(v.date)) e.push(p + "the date must look like 1983, 1983-05 or 1983-05-17.");
+    if (!v.author) e.push(p + "enter the author.");
+    if (!v.msg) e.push(p + "enter a description.");
+  });
+  return e;
+}
+
+const csv = f => /[",\n\r]/.test(f) ? '"' + f.replace(/"/g, '""') + '"' : f;
+const yq = f => JSON.stringify(f);
+
+async function sha256(file) {
+  const h = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function build(s, withFiles) {
+  const zip = new JSZip();
+  const hashes = [];
+  for (const v of s.versions) hashes.push(v.file ? await sha256(v.file) : null);
+
+  // codemeta.json (general metadata)
+  const cm = { "@context": "https://doi.org/10.5063/schema/codemeta-2.0", "@type": "SoftwareSourceCode",
+    name: s.sw.name, description: s.sw.description };
+  if (s.sw.license) cm.license = s.sw.license;
+  if (s.sw.links.length) cm.url = s.sw.links[0];
+  if (s.sw.links.length > 1) cm.sameAs = s.sw.links.slice(1);
+  if (s.sw.references.length) cm.referencePublication = s.sw.references;
+  cm.contributor = [{ "@type": "Person", name: s.sub.name }];
+  zip.file("metadata/codemeta.json", JSON.stringify(cm, null, 2) + "\n");
+
+  // version_history.csv (one row per version, curator columns left for the curator)
+  const rows = ["directory name,date,author name,author email,curator name,curator email,release tag,commit message"];
+  s.versions.forEach(v => rows.push([v.tag, v.date, v.author, v.email, "", "", v.tag, v.msg].map(csv).join(",")));
+  zip.file("metadata/version_history.csv", rows.join("\n") + "\n");
+
+  // extraction-recipe.yaml (draft: check against the template's own recipe)
+  const rec = ["sources:"];
+  s.versions.forEach(v => {
+    rec.push("  - name: " + yq(v.tag));
+    rec.push("    path: " + yq("raw_materials/" + v.tag + "/" + (v.file ? v.file.name : "MISSING")));
+    rec.push("    strip_components: auto");
+  });
+  zip.file("metadata/extraction-recipe.yaml", rec.join("\n") + "\n");
+
+  // submission.json (machine-readable record of everything entered)
+  const sub = { schema: "swhap-submission/1", software: s.sw,
+    submitter: { name: s.sub.name, email: s.sub.email }, versions: s.versions.map((v, i) => ({
+      directory: v.tag, release_tag: v.tag, date: v.date, author: { name: v.author, email: v.email },
+      message: v.msg, archive: v.file ? v.file.name : null, sha256: hashes[i] })) };
+  zip.file("submission.json", JSON.stringify(sub, null, 2) + "\n");
+
+  if (withFiles) s.versions.forEach(v => zip.file("raw_materials/" + v.tag + "/" + v.file.name, v.file));
+  return zip.generateAsync({ type: "blob" });
+}
+
+async function run(withFiles) {
+  const s = read(), e = validate(s, withFiles);
+  $("errors").innerHTML = e.map(x => "<li>" + x.replace(/</g, "&lt;") + "</li>").join("");
+  if (e.length) { $("errors").scrollIntoView({ block: "center" }); return; }
+  $("status").textContent = "Building the zip…";
+  try {
+    const blob = await build(s, withFiles);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = s.sw.name.replace(/[^\w.-]+/g, "_") + (withFiles ? "-submission.zip" : "-metadata.zip");
+    a.click();
+    $("status").textContent = "Done. Send the downloaded zip to the curator.";
+  } catch (err) {
+    $("status").textContent = "Could not build the zip: " + err.message;
+  }
+}
+
+$("add").onclick = addVersion;
+$("f").addEventListener("submit", ev => { ev.preventDefault(); run(true); });
+$("metaonly").onclick = () => run(false);
+addVersion();
+</script>
+</body>
+</html>
